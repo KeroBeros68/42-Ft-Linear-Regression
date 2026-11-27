@@ -9,71 +9,12 @@ import math
 import argparse
 import sys
 
-import numpy as np
 import pandas as pd
-from pandas.errors import EmptyDataError
 
 import shared
 
 LEARNING_RATE = 0.1
 TRAIN_EPOCH = 1000
-REQUIRED_COLUMNS = ["km", "price"]
-
-
-def _csv_lines(rows: pd.Series) -> str:
-    """Format DataFrame indexes as CSV line numbers (line 1 is the header)."""
-    lines = [str(i + 2) for i in rows.index[rows]]
-    shown = ", ".join(lines[:5])
-    return shown + (", ..." if len(lines) > 5 else "")
-
-
-def load_dataset(path: str) -> pd.DataFrame:
-    """Read the CSV and guarantee a dataset usable for training.
-
-    Raises OSError if the file cannot be opened,
-    ValueError if its content is not usable.
-    """
-    try:
-        df = pd.read_csv(path, sep=",")
-    except EmptyDataError:
-        raise ValueError("dataset is empty")
-
-    missing = [col for col in REQUIRED_COLUMNS if col not in df.columns]
-    if missing:
-        raise ValueError(f"missing column(s): {', '.join(missing)}")
-    df = df[REQUIRED_COLUMNS]
-
-    if df.empty:
-        raise ValueError("dataset has a header but no data rows")
-
-    for col in REQUIRED_COLUMNS:
-        empty = df[col].isna()
-        if empty.any():
-            raise ValueError(
-                f"column '{col}' has empty values (line {_csv_lines(empty)})")
-
-        numeric = pd.to_numeric(df[col], errors="coerce")
-        invalid = numeric.isna() | ~np.isfinite(numeric.fillna(0))
-        if invalid.any():
-            raise ValueError(
-                f"column '{col}' has non-numeric values "
-                f"(line {_csv_lines(invalid)})")
-        df[col] = numeric.astype(float)
-
-        negative = df[col] < 0
-        if negative.any():
-            raise ValueError(
-                f"column '{col}' has negative values "
-                f"(line {_csv_lines(negative)})")
-
-    if len(df) < 2:
-        raise ValueError("at least 2 data rows are required")
-
-    for col in REQUIRED_COLUMNS:
-        if not df[col].std() > 0:
-            raise ValueError(f"all values in column '{col}' are identical")
-
-    return df
 
 
 def normalise(column: pd.Series) -> pd.Series:
@@ -143,7 +84,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     try:
-        df = load_dataset(args.file)
+        df = shared.load_dataset(args.file)
     except OSError as e:
         print(f"Error: cannot read dataset '{args.file}': {e.strerror}.",
               file=sys.stderr)
