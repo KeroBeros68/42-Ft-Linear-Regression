@@ -31,11 +31,11 @@ def prompt_mileage() -> float:
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--file", "-f", default=shared.DEFAULT_MODEL_PATH)
+    parser.add_argument("--model", "-m", default=shared.DEFAULT_MODEL_PATH)
 
     args = parser.parse_args()
 
-    theta0, theta1 = shared.load_model(args.file)
+    theta0, theta1 = shared.load_model(args.model)
 
     try:
         mileage = prompt_mileage()

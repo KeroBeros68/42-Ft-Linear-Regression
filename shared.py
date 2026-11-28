@@ -1,7 +1,8 @@
-"""Code shared by the training and prediction programs.
+"""Code shared by the train, predict, precision and graph programs.
 
-Holds the hypothesis and the model file format, so that both programs
-always agree on how a price is estimated and how thetas are stored.
+Holds the hypothesis, the precision metrics, the dataset validation and
+the model file format, so that every program agrees on how a price is
+estimated and measured, which data is valid and how thetas are stored.
 """
 
 import json
@@ -18,9 +19,64 @@ DEFAULT_MODEL_PATH = "model.json"
 REQUIRED_COLUMNS = ["km", "price"]
 
 
-def _csv_lines(rows: pd.Series) -> str:
-    """Format DataFrame indexes as CSV line numbers (line 1 is the header)."""
-    lines = [str(i + 2) for i in rows.index[rows]]
+# --- Hypothesis --------------------------------------------------------------
+
+def estimate_price(theta0: float, theta1: float, mileage: float) -> float:
+    """Return the estimated price for a mileage.
+
+    Hypothesis imposed by the subject: theta0 + theta1 * mileage.
+    """
+    return theta0 + theta1 * mileage
+
+
+def estimate_prices(theta0: float, theta1: float,
+                    mileages: pd.Series) -> pd.Series:
+    """Apply estimate_price to every mileage of a column."""
+    return mileages.map(lambda km: estimate_price(theta0, theta1, km))
+
+
+# --- Metrics -----------------------------------------------------------------
+
+def compute_errors(theta0: float, theta1: float,
+                   mileages: pd.Series, prices: pd.Series) -> pd.Series:
+    """Return the error of each car: estimated price - real price.
+
+    Same sign convention as the training program.
+    """
+    return estimate_prices(theta0, theta1, mileages) - prices
+
+
+def compute_mae(errors: pd.Series) -> float:
+    """Return the mean absolute error."""
+    return float(errors.abs().mean())
+
+
+def compute_rmse(errors: pd.Series) -> float:
+    """Return the root mean squared error."""
+    return math.sqrt((errors ** 2).mean())
+
+
+def compute_r2(errors: pd.Series, prices: pd.Series) -> float:
+    """Return the coefficient of determination R².
+
+    Compares the model errors with those of a naive model that always
+    predicts the mean of the real prices.
+    """
+    ss_res = (errors ** 2).sum()
+    ss_tot = ((prices - prices.mean()) ** 2).sum()
+    return float(1 - ss_res / ss_tot)
+
+
+# --- Dataset -----------------------------------------------------------------
+
+
+def _format_csv_lines(mask: pd.Series) -> str:
+    """Format the rows selected by mask as CSV line numbers.
+
+    Line 1 of the file is the header, and pandas counts rows from 0,
+    so row i is on line i + 2. Only the first 5 lines are listed.
+    """
+    lines = [str(row + 2) for row in mask.index[mask]]
     shown = ", ".join(lines[:5])
     return shown + (", ..." if len(lines) > 5 else "")
 
@@ -32,55 +88,65 @@ def load_dataset(path: str) -> pd.DataFrame:
     ValueError if its content is not usable.
     """
     try:
-        df = pd.read_csv(path, sep=",")
+        dataset = pd.read_csv(path, sep=",")
     except EmptyDataError:
         raise ValueError("dataset is empty")
 
-    missing = [col for col in REQUIRED_COLUMNS if col not in df.columns]
+    missing = [col for col in REQUIRED_COLUMNS if col not in dataset.columns]
     if missing:
         raise ValueError(f"missing column(s): {', '.join(missing)}")
-    df = df[REQUIRED_COLUMNS]
+    dataset = dataset[REQUIRED_COLUMNS]
 
-    if df.empty:
+    if dataset.empty:
         raise ValueError("dataset has a header but no data rows")
 
-    for col in REQUIRED_COLUMNS:
-        empty = df[col].isna()
-        if empty.any():
+    for column in REQUIRED_COLUMNS:
+        is_empty = dataset[column].isna()
+        if is_empty.any():
             raise ValueError(
-                f"column '{col}' has empty values (line {_csv_lines(empty)})")
+                f"column '{column}' has empty values "
+                f"(line {_format_csv_lines(is_empty)})")
 
-        numeric = pd.to_numeric(df[col], errors="coerce")
-        invalid = numeric.isna() | ~np.isfinite(numeric.fillna(0))
-        if invalid.any():
+        numbers = pd.to_numeric(dataset[column], errors="coerce")
+        is_invalid = numbers.isna() | ~np.isfinite(numbers.fillna(0))
+        if is_invalid.any():
             raise ValueError(
-                f"column '{col}' has non-numeric values "
-                f"(line {_csv_lines(invalid)})")
-        df[col] = numeric.astype(float)
+                f"column '{column}' has non-numeric values "
+                f"(line {_format_csv_lines(is_invalid)})")
+        dataset[column] = numbers.astype(float)
 
-        negative = df[col] < 0
-        if negative.any():
+        is_negative = dataset[column] < 0
+        if is_negative.any():
             raise ValueError(
-                f"column '{col}' has negative values "
-                f"(line {_csv_lines(negative)})")
+                f"column '{column}' has negative values "
+                f"(line {_format_csv_lines(is_negative)})")
 
-    if len(df) < 2:
+    if len(dataset) < 2:
         raise ValueError("at least 2 data rows are required")
 
-    for col in REQUIRED_COLUMNS:
-        if not df[col].std() > 0:
-            raise ValueError(f"all values in column '{col}' are identical")
+    for column in REQUIRED_COLUMNS:
+        if not dataset[column].std() > 0:
+            raise ValueError(f"all values in column '{column}' are identical")
 
-    return df
+    return dataset
 
 
-def estimate_price(theta0: float, theta1: float, mileage: float) -> float:
-    """Return the estimated price for a mileage.
+def load_dataset_or_exit(path: str) -> pd.DataFrame:
+    """Return the dataset, or print the error and exit the program.
 
-    Hypothesis imposed by the subject: theta0 + theta1 * mileage.
+    Meant for the command line programs only.
     """
-    return theta0 + theta1 * mileage
+    try:
+        return load_dataset(path)
+    except OSError as e:
+        print(f"Error: cannot read dataset '{path}': {e.strerror}.",
+              file=sys.stderr)
+    except ValueError as e:
+        print(f"Error: invalid dataset '{path}': {e}.", file=sys.stderr)
+    sys.exit(1)
 
+
+# --- Model -------------------------------------------------------------------
 
 def save_model(theta0: float, theta1: float,
                path: str = DEFAULT_MODEL_PATH) -> None:
@@ -91,6 +157,7 @@ def save_model(theta0: float, theta1: float,
 
 def _is_valid_number(value: object) -> TypeGuard[float]:
     """Return True if value is a finite int or float (bool excluded)."""
+    # bool is a subclass of int in Python: exclude it explicitly
     return (isinstance(value, (int, float))
             and not isinstance(value, bool)
             and math.isfinite(value))
@@ -104,7 +171,7 @@ def load_model(path: str = DEFAULT_MODEL_PATH) -> tuple[float, float]:
     """
     try:
         with open(path) as f:
-            data = json.load(f)
+            content = json.load(f)
     except FileNotFoundError:
         return 0.0, 0.0
     except (OSError, json.JSONDecodeError) as e:
@@ -112,15 +179,34 @@ def load_model(path: str = DEFAULT_MODEL_PATH) -> tuple[float, float]:
               file=sys.stderr)
         return 0.0, 0.0
 
-    if not isinstance(data, dict):
+    if not isinstance(content, dict):
         print(f"Warning: invalid model '{path}', using 0, 0.", file=sys.stderr)
         return 0.0, 0.0
 
-    theta0 = data.get("theta0")
-    theta1 = data.get("theta1")
+    theta0 = content.get("theta0")
+    theta1 = content.get("theta1")
     if not (_is_valid_number(theta0) and _is_valid_number(theta1)):
         print(f"Warning: missing or invalid thetas in '{path}', using 0, 0.",
               file=sys.stderr)
         return 0.0, 0.0
 
     return float(theta0), float(theta1)
+
+
+def load_dataset_and_model_or_exit(
+        dataset_path: str,
+        model_path: str) -> tuple[pd.DataFrame, float, float]:
+    """Return (dataset, theta0, theta1) for the evaluation programs.
+
+    Exits if the dataset is invalid. Warns on stderr if the model is not
+    trained yet (both thetas at 0).
+    """
+    dataset = load_dataset_or_exit(dataset_path)
+
+    theta0, theta1 = load_model(model_path)
+    if theta0 == 0 and theta1 == 0:
+        print(f"Warning: no trained model found in '{model_path}' "
+              "(theta0 = theta1 = 0), run the training program first.",
+              file=sys.stderr)
+
+    return dataset, theta0, theta1

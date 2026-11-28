@@ -9,11 +9,10 @@ prints three metrics:
   negative = worse than that).
 """
 
-from math import sqrt
-import sys
 import argparse
 
 import shared
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -22,34 +21,16 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    try:
-        df = shared.load_dataset(args.file)
-    except OSError as e:
-        print(f"Error: cannot read dataset '{args.file}': {e.strerror}.",
-              file=sys.stderr)
-        sys.exit(1)
-    except ValueError as e:
-        print(f"Error: invalid dataset '{args.file}': {e}.", file=sys.stderr)
-        sys.exit(1)
+    dataset, theta0, theta1 = shared.load_dataset_and_model_or_exit(
+        args.file, args.model)
 
-    theta0, theta1 = shared.load_model(args.model)
-    if theta0 == 0 and theta1 == 0:
-        print(f"Warning: no trained model found in '{args.model}' "
-              "(theta0 = theta1 = 0), run the training program first.",
-              file=sys.stderr)
+    errors = shared.compute_errors(theta0, theta1, dataset["km"],
+                                   dataset["price"])
+    mae = shared.compute_mae(errors)
+    rmse = shared.compute_rmse(errors)
+    r2 = shared.compute_r2(errors, dataset["price"])
 
-    df["estimated_price"] = [shared.estimate_price(theta0, theta1, x)
-                             for x in df["km"]]
-
-    errors = df["price"] - df["estimated_price"]
-    mae = errors.abs().mean()
-    rmse = sqrt((errors ** 2).mean())
-
-    ss_res = (errors ** 2).sum()
-    ss_tot = ((df["price"] - df["price"].mean()) ** 2).sum()
-    r2 = 1 - (ss_res / ss_tot)
-
-    print(f"Model precision on '{args.file}' ({len(df)} cars):")
+    print(f"Model precision on '{args.file}' ({len(dataset)} cars):")
     print(f"  MAE  : {mae:.2f} € (average error)")
     print(f"  RMSE : {rmse:.2f} € (penalises big errors)")
     if r2 >= 0:
