@@ -13,8 +13,8 @@ import pandas as pd
 
 import shared
 
-LEARNING_RATE = 0.1
-TRAIN_EPOCH = 1000
+DEFAULT_LEARNING_RATE = 0.1
+DEFAULT_EPOCHS = 1000
 
 
 def normalise(column: pd.Series) -> pd.Series:
@@ -22,42 +22,61 @@ def normalise(column: pd.Series) -> pd.Series:
     return (column - column.mean()) / column.std()
 
 
-def train(epoch: int, km_normalised: pd.Series, price_normalised: pd.Series,
-          learning_rate: float) -> tuple[float, float]:
+def train(mileages: pd.Series, prices: pd.Series,
+          learning_rate: float, epochs: int) -> tuple[float, float]:
     """Run gradient descent and return the learned (theta0, theta1).
 
     Uses the formulas imposed by the subject, with a simultaneous update
     of both thetas. Inputs must be normalised, so the returned thetas are
     on the normalised scale (see denormalise_thetas).
+
+    With a suitable learning rate, the cost goes down at every epoch.
+    Raises ArithmeticError as soon as it rises above its initial value,
+    which means the learning rate is too high and the training diverges.
     """
-    m = len(km_normalised)
+    m = len(mileages)  # number of examples, named as in the subject
     theta0 = 0.0
     theta1 = 0.0
-    for _ in range(epoch):
-        sum_errors = 0.0
-        sum_errors_times_km = 0.0
-        for km, price in zip(km_normalised, price_normalised):
-            estimated_price = shared.estimate_price(theta0, theta1, km)
-            sum_errors += estimated_price - price
-            sum_errors_times_km += (estimated_price - price) * km
 
-        theta0 = theta0 - learning_rate * sum_errors / m
-        theta1 = theta1 - learning_rate * sum_errors_times_km / m
+    # RMSE is used as the cost: it grows and shrinks with J
+    initial_rmse = shared.compute_rmse(
+        shared.compute_errors(theta0, theta1, mileages, prices))
+
+    for epoch in range(1, epochs + 1):
+        sum_errors = 0.0
+        sum_errors_times_mileage = 0.0
+        for mileage, price in zip(mileages, prices):
+            error = shared.estimate_price(theta0, theta1, mileage) - price
+            sum_errors += error
+            sum_errors_times_mileage += error * mileage
+
+        tmp_theta0 = learning_rate * sum_errors / m
+        tmp_theta1 = learning_rate * sum_errors_times_mileage / m
+        theta0 -= tmp_theta0
+        theta1 -= tmp_theta1
+
+        current_rmse = shared.compute_rmse(
+            shared.compute_errors(theta0, theta1, mileages, prices))
+        if not current_rmse <= initial_rmse:  # also catches NaN
+            raise ArithmeticError(
+                f"training diverged at epoch {epoch} (cost increased)")
 
     return theta0, theta1
 
 
 def denormalise_thetas(theta0: float, theta1: float,
-                       km: pd.Series, price: pd.Series) -> tuple[float, float]:
+                       mileages: pd.Series,
+                       prices: pd.Series) -> tuple[float, float]:
     """Convert thetas learned on normalised data to the real scale.
 
-    km and price must be the REAL (non-normalised) columns.
+    mileages and prices must be the REAL (non-normalised) columns.
     """
     def real_price(mileage: float) -> float:
         """Predict a real price from a real mileage (normalised model)."""
-        km_prime = (mileage - km.mean()) / km.std()
-        price_prime = shared.estimate_price(theta0, theta1, km_prime)
-        return price_prime * price.std() + price.mean()
+        mileage_normalised = (mileage - mileages.mean()) / mileages.std()
+        price_normalised = shared.estimate_price(theta0, theta1,
+                                                 mileage_normalised)
+        return price_normalised * prices.std() + prices.mean()
 
     real_theta0 = real_price(0)
     real_theta1 = real_price(1) - real_theta0
@@ -66,8 +85,9 @@ def denormalise_thetas(theta0: float, theta1: float,
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--rate", "-r", type=float, default=LEARNING_RATE)
-    parser.add_argument("--epoch", "-e", type=int, default=TRAIN_EPOCH)
+    parser.add_argument("--rate", "-r", type=float,
+                        default=DEFAULT_LEARNING_RATE)
+    parser.add_argument("--epoch", "-e", type=int, default=DEFAULT_EPOCHS)
     parser.add_argument("--output", "-o", default=shared.DEFAULT_MODEL_PATH)
     parser.add_argument("--file", "-f", required=True)
 
@@ -83,30 +103,29 @@ if __name__ == "__main__":
               file=sys.stderr)
         sys.exit(1)
 
+    dataset = shared.load_dataset_or_exit(args.file)
+
     try:
-        df = shared.load_dataset(args.file)
-    except OSError as e:
-        print(f"Error: cannot read dataset '{args.file}': {e.strerror}.",
+        theta0_normalised, theta1_normalised = train(
+            normalise(dataset["km"]),
+            normalise(dataset["price"]),
+            args.rate,
+            args.epoch,
+        )
+    except ArithmeticError as e:
+        print(f"Error: {e}, try a smaller rate. Model not saved.",
               file=sys.stderr)
         sys.exit(1)
-    except ValueError as e:
-        print(f"Error: invalid dataset '{args.file}': {e}.", file=sys.stderr)
-        sys.exit(1)
-
-    theta0_normalised, theta1_normalised = train(
-        args.epoch,
-        normalise(df["km"]),
-        normalise(df["price"]),
-        args.rate,
-    )
 
     theta0, theta1 = denormalise_thetas(
-        theta0_normalised, theta1_normalised, df["km"], df["price"]
+        theta0_normalised, theta1_normalised,
+        dataset["km"], dataset["price"],
     )
 
+    # Safety net: should not happen once train has checked the cost
     if not (math.isfinite(theta0) and math.isfinite(theta1)):
-        print("Error: training diverged (non-finite thetas), "
-              "try a smaller rate. Model not saved.", file=sys.stderr)
+        print("Error: non-finite thetas after training. Model not saved.",
+              file=sys.stderr)
         sys.exit(1)
 
     print(f"theta0 = {theta0}")
