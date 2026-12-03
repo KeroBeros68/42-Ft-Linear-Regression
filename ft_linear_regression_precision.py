@@ -1,4 +1,5 @@
-"""Measure the precision of the trained model on a dataset.
+"""
+Measure the precision of the trained model on a dataset.
 
 Compares the prices estimated by the model with the real prices and
 prints three metrics:
@@ -9,17 +10,31 @@ prints three metrics:
   negative = worse than that).
 """
 
+
+###############################################################################
+#                                   IMPORTS                                   #
+###############################################################################
+
 import argparse
 
 import shared
 
 
+###############################################################################
+#                                    MAIN                                     #
+###############################################################################
+
 if __name__ == "__main__":
+
+    ########################## ARGUMENTS ###########################
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--file", "-f", required=True)
     parser.add_argument("--model", "-m", default=shared.DEFAULT_MODEL_PATH)
 
     args = parser.parse_args()
+
+    ########################### METRICS ############################
 
     dataset, theta0, theta1 = shared.load_dataset_and_model_or_exit(
         args.file, args.model)
@@ -29,6 +44,8 @@ if __name__ == "__main__":
     mae = shared.compute_mae(errors)
     rmse = shared.compute_rmse(errors)
     r2 = shared.compute_r2(errors, dataset["price"])
+
+    ############################ REPORT ############################
 
     print(f"Model precision on '{args.file}' ({len(dataset)} cars):")
     print(f"  MAE  : {mae:.2f} € (average error)")

@@ -1,9 +1,15 @@
-"""Train a linear regression (price from mileage) with gradient descent.
+"""
+Train a linear regression (price from mileage) with gradient descent.
 
 Reads a CSV dataset with 'km' and 'price' columns, trains on normalised
 data, converts the thetas back to the real scale and saves them for the
 prediction program.
 """
+
+
+###############################################################################
+#                                   IMPORTS                                   #
+###############################################################################
 
 import math
 import argparse
@@ -13,18 +19,68 @@ import pandas as pd
 
 import shared
 
+
+###############################################################################
+#                                  CONSTANTS                                  #
+###############################################################################
+
 DEFAULT_LEARNING_RATE = 0.1
 DEFAULT_EPOCHS = 1000
 
 
+###############################################################################
+#                                NORMALISATION                                #
+###############################################################################
+
 def normalise(column: pd.Series) -> pd.Series:
-    """Standardise a column: (value - mean) / standard deviation."""
+    """
+    Standardises a column: (value - mean) / standard deviation.
+
+    @param column  the values to standardise
+    @return        the values with mean 0 and standard deviation 1
+    """
     return (column - column.mean()) / column.std()
 
 
+def denormalise_thetas(theta0: float, theta1: float,
+                       mileages: pd.Series,
+                       prices: pd.Series) -> tuple[float, float]:
+    """
+    Converts thetas learned on normalised data to the real scale.
+
+    mileages and prices must be the REAL (non-normalised) columns.
+
+    @param theta0    intercept learned on normalised data
+    @param theta1    slope learned on normalised data
+    @param mileages  the real mileages
+    @param prices    the real prices
+    @return          (theta0, theta1) on the real scale
+    """
+    def real_price(mileage: float) -> float:
+        """
+        Predicts a real price from a real mileage (normalised model).
+
+        @param mileage  a real mileage, in km
+        @return         the estimated real price
+        """
+        mileage_normalised = (mileage - mileages.mean()) / mileages.std()
+        price_normalised = shared.estimate_price(theta0, theta1,
+                                                 mileage_normalised)
+        return price_normalised * prices.std() + prices.mean()
+
+    real_theta0 = real_price(0)
+    real_theta1 = real_price(1) - real_theta0
+    return real_theta0, real_theta1
+
+
+###############################################################################
+#                              GRADIENT DESCENT                               #
+###############################################################################
+
 def train(mileages: pd.Series, prices: pd.Series,
           learning_rate: float, epochs: int) -> tuple[float, float]:
-    """Run gradient descent and return the learned (theta0, theta1).
+    """
+    Runs gradient descent and returns the learned thetas.
 
     Uses the formulas imposed by the subject, with a simultaneous update
     of both thetas. Inputs must be normalised, so the returned thetas are
@@ -33,6 +89,12 @@ def train(mileages: pd.Series, prices: pd.Series,
     With a suitable learning rate, the cost goes down at every epoch.
     Raises ArithmeticError as soon as it rises above its initial value,
     which means the learning rate is too high and the training diverges.
+
+    @param mileages       the normalised mileages
+    @param prices         the normalised prices
+    @param learning_rate  the length of each step
+    @param epochs         the number of steps
+    @return               (theta0, theta1) on the normalised scale
     """
     m = len(mileages)  # number of examples, named as in the subject
     theta0 = 0.0
@@ -64,26 +126,14 @@ def train(mileages: pd.Series, prices: pd.Series,
     return theta0, theta1
 
 
-def denormalise_thetas(theta0: float, theta1: float,
-                       mileages: pd.Series,
-                       prices: pd.Series) -> tuple[float, float]:
-    """Convert thetas learned on normalised data to the real scale.
-
-    mileages and prices must be the REAL (non-normalised) columns.
-    """
-    def real_price(mileage: float) -> float:
-        """Predict a real price from a real mileage (normalised model)."""
-        mileage_normalised = (mileage - mileages.mean()) / mileages.std()
-        price_normalised = shared.estimate_price(theta0, theta1,
-                                                 mileage_normalised)
-        return price_normalised * prices.std() + prices.mean()
-
-    real_theta0 = real_price(0)
-    real_theta1 = real_price(1) - real_theta0
-    return real_theta0, real_theta1
-
+###############################################################################
+#                                    MAIN                                     #
+###############################################################################
 
 if __name__ == "__main__":
+
+    ########################## ARGUMENTS ###########################
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--rate", "-r", type=float,
                         default=DEFAULT_LEARNING_RATE)
@@ -103,6 +153,8 @@ if __name__ == "__main__":
               file=sys.stderr)
         sys.exit(1)
 
+    ########################### TRAINING ###########################
+
     dataset = shared.load_dataset_or_exit(args.file)
 
     try:
@@ -121,6 +173,8 @@ if __name__ == "__main__":
         theta0_normalised, theta1_normalised,
         dataset["km"], dataset["price"],
     )
+
+    ############################# SAVE #############################
 
     # Safety net: should not happen once train has checked the cost
     if not (math.isfinite(theta0) and math.isfinite(theta1)):

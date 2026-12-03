@@ -1,9 +1,15 @@
-"""Code shared by the train, predict, precision and graph programs.
+"""
+Code shared by the train, predict, precision and graph programs.
 
 Holds the hypothesis, the precision metrics, the dataset validation and
 the model file format, so that every program agrees on how a price is
 estimated and measured, which data is valid and how thetas are stored.
 """
+
+
+###############################################################################
+#                                   IMPORTS                                   #
+###############################################################################
 
 import json
 import math
@@ -15,66 +21,115 @@ import pandas as pd
 from pandas.errors import EmptyDataError
 
 
+###############################################################################
+#                                  CONSTANTS                                  #
+###############################################################################
+
 DEFAULT_MODEL_PATH = "model.json"
 REQUIRED_COLUMNS = ["km", "price"]
 
 
-# --- Hypothesis --------------------------------------------------------------
+###############################################################################
+#                                 HYPOTHESIS                                  #
+###############################################################################
 
 def estimate_price(theta0: float, theta1: float, mileage: float) -> float:
-    """Return the estimated price for a mileage.
+    """
+    Returns the estimated price for a mileage.
 
     Hypothesis imposed by the subject: theta0 + theta1 * mileage.
+
+    @param theta0   intercept: the estimated price at 0 km
+    @param theta1   slope: the price change for each extra km
+    @param mileage  the mileage of the car, in km
+    @return         the estimated price
     """
     return theta0 + theta1 * mileage
 
 
 def estimate_prices(theta0: float, theta1: float,
                     mileages: pd.Series) -> pd.Series:
-    """Apply estimate_price to every mileage of a column."""
+    """
+    Applies estimate_price to every mileage of a column.
+
+    @param theta0    intercept of the model
+    @param theta1    slope of the model
+    @param mileages  the mileages, in km
+    @return          the estimated prices, with the same index
+    """
     return mileages.map(lambda km: estimate_price(theta0, theta1, km))
 
 
-# --- Metrics -----------------------------------------------------------------
+###############################################################################
+#                                   METRICS                                   #
+###############################################################################
 
 def compute_errors(theta0: float, theta1: float,
                    mileages: pd.Series, prices: pd.Series) -> pd.Series:
-    """Return the error of each car: estimated price - real price.
+    """
+    Returns the error of each car: estimated price - real price.
 
     Same sign convention as the training program.
+
+    @param theta0    intercept of the model
+    @param theta1    slope of the model
+    @param mileages  the mileages, in km
+    @param prices    the real prices
+    @return          the error of each car
     """
     return estimate_prices(theta0, theta1, mileages) - prices
 
 
 def compute_mae(errors: pd.Series) -> float:
-    """Return the mean absolute error."""
+    """
+    Returns the mean absolute error.
+
+    @param errors  the error of each car (see compute_errors)
+    @return        the average gap between estimate and real price
+    """
     return float(errors.abs().mean())
 
 
 def compute_rmse(errors: pd.Series) -> float:
-    """Return the root mean squared error."""
+    """
+    Returns the root mean squared error.
+
+    @param errors  the error of each car (see compute_errors)
+    @return        like the MAE, but big errors weigh more
+    """
     return math.sqrt((errors ** 2).mean())
 
 
 def compute_r2(errors: pd.Series, prices: pd.Series) -> float:
-    """Return the coefficient of determination R².
+    """
+    Returns the coefficient of determination R².
 
     Compares the model errors with those of a naive model that always
     predicts the mean of the real prices.
+
+    @param errors  the error of each car (see compute_errors)
+    @param prices  the real prices
+    @return        1 for a perfect model, 0 for no better than the mean,
+                   negative for worse than that
     """
     ss_res = (errors ** 2).sum()
     ss_tot = ((prices - prices.mean()) ** 2).sum()
     return float(1 - ss_res / ss_tot)
 
 
-# --- Dataset -----------------------------------------------------------------
-
+###############################################################################
+#                                   DATASET                                   #
+###############################################################################
 
 def _format_csv_lines(mask: pd.Series) -> str:
-    """Format the rows selected by mask as CSV line numbers.
+    """
+    Formats the rows selected by mask as CSV line numbers.
 
     Line 1 of the file is the header, and pandas counts rows from 0,
     so row i is on line i + 2. Only the first 5 lines are listed.
+
+    @param mask  True for each row to list
+    @return      the line numbers, comma separated
     """
     lines = [str(row + 2) for row in mask.index[mask]]
     shown = ", ".join(lines[:5])
@@ -82,10 +137,14 @@ def _format_csv_lines(mask: pd.Series) -> str:
 
 
 def load_dataset(path: str) -> pd.DataFrame:
-    """Read the CSV and guarantee a dataset usable for training.
+    """
+    Reads the CSV and guarantees a dataset usable for training.
 
-    Raises OSError if the file cannot be opened,
-    ValueError if its content is not usable.
+    Raises OSError if the file cannot be opened, ValueError if its
+    content is not usable.
+
+    @param path  path of the CSV file
+    @return      the km and price columns, as floats
     """
     try:
         dataset = pd.read_csv(path, sep=",")
@@ -132,9 +191,13 @@ def load_dataset(path: str) -> pd.DataFrame:
 
 
 def load_dataset_or_exit(path: str) -> pd.DataFrame:
-    """Return the dataset, or print the error and exit the program.
+    """
+    Returns the dataset, or prints the error and exits the program.
 
     Meant for the command line programs only.
+
+    @param path  path of the CSV file
+    @return      the validated dataset
     """
     try:
         return load_dataset(path)
@@ -146,17 +209,25 @@ def load_dataset_or_exit(path: str) -> pd.DataFrame:
     sys.exit(1)
 
 
-# --- Model -------------------------------------------------------------------
+###############################################################################
+#                                    MODEL                                    #
+###############################################################################
 
 def save_model(theta0: float, theta1: float,
                path: str = DEFAULT_MODEL_PATH) -> None:
-    """Write theta0 and theta1 to a JSON file."""
+    """
+    Writes theta0 and theta1 to a JSON file.
+
+    @param theta0  intercept of the model
+    @param theta1  slope of the model
+    @param path    path of the JSON file
+    """
     with open(path, "w") as f:
         json.dump({"theta0": theta0, "theta1": theta1}, f, indent=4)
 
 
 def _is_valid_number(value: object) -> TypeGuard[float]:
-    """Return True if value is a finite int or float (bool excluded)."""
+    """Returns True if value is a finite int or float (bool excluded)."""
     # bool is a subclass of int in Python: exclude it explicitly
     return (isinstance(value, (int, float))
             and not isinstance(value, bool)
@@ -164,10 +235,14 @@ def _is_valid_number(value: object) -> TypeGuard[float]:
 
 
 def load_model(path: str = DEFAULT_MODEL_PATH) -> tuple[float, float]:
-    """Return (theta0, theta1) read from a JSON model file.
+    """
+    Returns the thetas read from a JSON model file.
 
     Falls back to (0, 0) if the file is missing (model not trained yet),
     or with a warning on stderr if the file is unreadable or invalid.
+
+    @param path  path of the JSON file
+    @return      (theta0, theta1)
     """
     try:
         with open(path) as f:
@@ -196,10 +271,15 @@ def load_model(path: str = DEFAULT_MODEL_PATH) -> tuple[float, float]:
 def load_dataset_and_model_or_exit(
         dataset_path: str,
         model_path: str) -> tuple[pd.DataFrame, float, float]:
-    """Return (dataset, theta0, theta1) for the evaluation programs.
+    """
+    Returns the dataset and the thetas for the evaluation programs.
 
     Exits if the dataset is invalid. Warns on stderr if the model is not
     trained yet (both thetas at 0).
+
+    @param dataset_path  path of the CSV file
+    @param model_path    path of the JSON model file
+    @return              (dataset, theta0, theta1)
     """
     dataset = load_dataset_or_exit(dataset_path)
 

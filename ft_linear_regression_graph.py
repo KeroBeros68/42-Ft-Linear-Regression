@@ -1,4 +1,5 @@
-"""Plot the dataset and the regression line of the trained model.
+"""
+Plot the dataset and the regression line of the trained model.
 
 Shows the cars as points (mileage, price), the error of each car as a
 vertical segment to the line, the line estimated by the model with its
@@ -6,6 +7,11 @@ formula in the legend, a ± RMSE band around it, and the thetas and
 metrics in a box. The figure is saved to a PNG file and displayed when
 a screen is available.
 """
+
+
+###############################################################################
+#                                   IMPORTS                                   #
+###############################################################################
 
 import argparse
 
@@ -15,13 +21,22 @@ import pandas as pd
 import shared
 
 
+###############################################################################
+#                                    MAIN                                     #
+###############################################################################
+
 if __name__ == "__main__":
+
+    ########################## ARGUMENTS ###########################
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--file", "-f", required=True)
     parser.add_argument("--model", "-m", default=shared.DEFAULT_MODEL_PATH)
     parser.add_argument("--output", "-o", default="output.png")
 
     args = parser.parse_args()
+
+    ########################### METRICS ############################
 
     dataset, theta0, theta1 = shared.load_dataset_and_model_or_exit(
         args.file, args.model)
@@ -33,6 +48,8 @@ if __name__ == "__main__":
     rmse = shared.compute_rmse(errors)
     r2 = shared.compute_r2(errors, prices)
 
+    ############################ ERRORS ############################
+
     plt.style.use("seaborn-v0_8")
     fig, ax = plt.subplots()
 
@@ -40,6 +57,8 @@ if __name__ == "__main__":
     ax.vlines(mileages, prices, estimated_prices,
               color="gray", alpha=0.6, linewidth=1, label="errors")
     ax.scatter(mileages, prices, label="dataset", zorder=3)
+
+    ####################### REGRESSION LINE ########################
 
     line_mileages = pd.Series([0.0, mileages.max()])
     line_prices = shared.estimate_prices(theta0, theta1, line_mileages)
@@ -52,6 +71,8 @@ if __name__ == "__main__":
                     color="red", alpha=0.15, label=f"± RMSE ({rmse:.0f} €)")
     ax.legend(loc="lower left")
 
+    ########################### INFO BOX ###########################
+
     info_text = "\n".join([
         rf"$\theta_0$ = {theta0:.2f}",
         rf"$\theta_1$ = {theta1:.6f}",
@@ -62,6 +83,8 @@ if __name__ == "__main__":
     ax.text(0.97, 0.97, info_text, transform=ax.transAxes,
             ha="right", va="top",
             bbox=dict(boxstyle="round", facecolor="white", alpha=0.8))
+
+    ############################ OUTPUT ############################
 
     ax.set_title("Linear Regression")
     ax.set_xlabel("Mileage (km)", fontsize=12)

@@ -226,3 +226,6 @@ __marimo__/
 docs/
 model.json
 output.png
+
+.flake8
+.pydocstyle
